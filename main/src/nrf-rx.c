@@ -48,12 +48,18 @@ void initRadio(void) {
     Nrf24_init(&radio);
 
     // 4. RF24 详细配置
-    // 根据 mirf.h，配置速率和功率
-    Nrf24_SetSpeedDataRates(&radio, 2); // 250Kbps
-    Nrf24_SetOutputRF_PWR(&radio, 3); // PA_MAX
+    // 配置速率为 250Kbps
+    Nrf24_SetSpeedDataRates(&radio, 2);
 
-    // 禁用所有通道的 AutoAck (EN_AA = 0)
-    Nrf24_configRegister(&radio, EN_AA, 0x00);
+    // 开启 0b111 最高发射功率 (SI24R1的特性，可提供约 7dBm 的增益输出)
+    // 默认的 Nrf24_SetOutputRF_PWR 只支持到 3，所以我们直接修改 RF_SETUP 寄存器的最低 3 位
+    uint8_t rf_setup;
+    Nrf24_readRegister(&radio, RF_SETUP, &rf_setup, 1);
+    rf_setup = (rf_setup & ~0x07) | 0x07; // 保留速率配置，将最低的三位(RF_PWR 等) 设为 111
+    Nrf24_configRegister(&radio, RF_SETUP, rf_setup);
+
+    // 开启所有通道的 AutoAck (EN_AA = 0x3F) 允许发送端收到回执从而节省重发重试时间
+    Nrf24_configRegister(&radio, EN_AA, 0x3F);
     
     // 地址宽度默认是 5 字节，打开 Pipe 的接收
     Nrf24_configRegister(&radio, EN_RXADDR, 0x3F); // 开启 Pipe 0~5
