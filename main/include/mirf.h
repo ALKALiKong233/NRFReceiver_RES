@@ -127,10 +127,11 @@ typedef struct {
  enable interrupt caused by RX_DR.
  disable interrupt caused by TX_DS.
  enable interrupt caused by MAX_RT.
- enable CRC and CRC data len=1
- mirf_CONFIG == 00101000B
+ enable CRC and CRC data len=2
+ mirf_CONFIG == 00111100B  即 0x3C 这个值和我们想要的 0x3F 很接近，后面或运算后就会变成 0x3F。
+ 我们直接将 CRCO 置为 1 (16 bits)
 */
-#define mirf_CONFIG ((1<<MASK_TX_DS) | (1<<EN_CRC) | (0<<CRCO) )
+#define mirf_CONFIG ((1<<MASK_TX_DS) | (1<<MASK_MAX_RT) | (1<<EN_CRC) | (1<<CRCO) )
 
 /**
  * Power Amplifier level.
