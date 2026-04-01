@@ -13,11 +13,38 @@
 
 #include "station.h"
 #include "nrf-rx.h"
+#include "mqtt_client.h"
 
 #define V_MAX 4095
 #define R_REF 10000.0f
 
 static const char *TAG_APP = "APP_LOG";
+
+// 配置你的 MQTT Broker 地址
+#define MQTT_BROKER_URI "mqtt://192.168.1.160:1886"
+
+esp_mqtt_client_handle_t mqtt_client = NULL;
+
+static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_t event_id, void *event_data)
+{
+    esp_mqtt_event_handle_t event = event_data;
+    switch ((esp_mqtt_event_id_t)event_id) {
+    case MQTT_EVENT_CONNECTED:
+        ESP_LOGI(TAG_APP, "MQTT_EVENT_CONNECTED");
+        break;
+    case MQTT_EVENT_DISCONNECTED:
+        ESP_LOGI(TAG_APP, "MQTT_EVENT_DISCONNECTED");
+        break;
+    case MQTT_EVENT_PUBLISHED:
+        ESP_LOGD(TAG_APP, "MQTT_EVENT_PUBLISHED, msg_id=%d", event->msg_id);
+        break;
+    case MQTT_EVENT_ERROR:
+        ESP_LOGI(TAG_APP, "MQTT_EVENT_ERROR");
+        break;
+    default:
+        break;
+    }
+}
 
 // Track state for each sender (0-5)
 typedef struct {
@@ -94,8 +121,19 @@ void Task_LogProcess(void *pvParameters) {
                             s->content_buf[s->content_len - 1] = '\0';
                         }
                         
-                        ESP_LOGI(TAG_APP, "{\"ts\":%.0f,\"sender\":%d,\"channel_sum\":%d,\"page\":%d,\"freq\":%d,\"content\":[%s]}", 
-                                 s->current_round_time, pipe, s->current_channel_sum, s->current_page_sum, s->current_freq, s->content_buf);
+                        size_t pub_len = s->content_len + 256;
+                        char *pub_buf = malloc(pub_len);
+                        if (pub_buf) {
+                            snprintf(pub_buf, pub_len, "{\"ts\":%.0f,\"sender\":%d,\"channel_sum\":%d,\"page\":%d,\"freq\":%d,\"content\":[%s]}", 
+                                     s->current_round_time, pipe, s->current_channel_sum, s->current_page_sum, s->current_freq, s->content_buf);
+                            ESP_LOGI(TAG_APP, "%s", pub_buf);
+                            
+                            if (mqtt_client) {
+                                // 发送解析出来的 JSON 数据到 MQTT，QoS 为 0
+                                esp_mqtt_client_publish(mqtt_client, "nrfrx/data", pub_buf, 0, 0, 0);
+                            }
+                            free(pub_buf);
+                        }
                     }
                     s->in_round = false;
                 }
@@ -158,6 +196,14 @@ void app_main(void)
 
     //Init Wi-Fi as a station and connect to the configured AP
     wifi_init_sta();
+
+    // MQTT Initialization
+    esp_mqtt_client_config_t mqtt_cfg = {
+        .broker.address.uri = MQTT_BROKER_URI,
+    };
+    mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
+    esp_mqtt_client_register_event(mqtt_client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
+    esp_mqtt_client_start(mqtt_client);
 
     // 初始化 NRF24L01 射频模块并附带队列资源申请
     initRadio();
