@@ -125,6 +125,7 @@ void Task_Radio(void *pvParameters) {
             while (Nrf24_dataReady(&radio) && max_loop < 30) {
                 max_loop++;
                 struct QueuedPacket packet;
+                packet.pipe_id = Nrf24_getDataPipe(&radio);
                 Nrf24_getData(&radio, packet.payload); 
                 
                 // 确保清除 RF24 模块中断标志，否则 IRQ 永远拉低卡死不再触发下降沿
