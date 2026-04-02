@@ -210,3 +210,19 @@ menu "nRF24L01 Configuration"
 			Delay = value * 250us.
 
 endmenu 
+
+menu "Services Configuration"
+
+    config MQTT_BROKER_URI
+        string "MQTT Broker URI"
+        default "mqtt://192.168.1.160:1886"
+        help
+            The URI of the MQTT broker to connect to.
+
+    config SNTP_SERVER_NAME
+        string "SNTP Server Name"
+        default "time1.cloud.tencent.com"
+        help
+            The domain name or IP address of the SNTP server.
+
+endmenu

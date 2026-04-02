@@ -24,7 +24,7 @@
 static const char *TAG_APP = "APP_LOG";
 
 // 配置你的 MQTT Broker 地址
-#define MQTT_BROKER_URI "mqtt://192.168.1.160:1886"
+#define MQTT_BROKER_URI CONFIG_MQTT_BROKER_URI
 
 esp_mqtt_client_handle_t mqtt_client = NULL;
 
@@ -200,7 +200,7 @@ static void initialize_sntp(void)
 {
     ESP_LOGI(TAG_APP, "Initializing SNTP");
     esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
-    esp_sntp_setservername(0, "time1.cloud.tencent.com");
+    esp_sntp_setservername(0, CONFIG_SNTP_SERVER_NAME);
     esp_sntp_init();
 
     // 等待时间同步
