@@ -14,6 +14,9 @@
 #include "station.h"
 #include "nrf-rx.h"
 #include "mqtt_client.h"
+#include "esp_sntp.h"
+#include <time.h>
+#include <sys/time.h>
 
 #define V_MAX 4095
 #define R_REF 10000.0f
@@ -184,6 +187,35 @@ void Task_LogProcess(void *pvParameters) {
     }
 }
 
+static void initialize_sntp(void)
+{
+    ESP_LOGI(TAG_APP, "Initializing SNTP");
+    esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
+    esp_sntp_setservername(0, "time1.cloud.tencent.com");
+    esp_sntp_init();
+
+    // 等待时间同步
+    time_t now = 0;
+    struct tm timeinfo = { 0 };
+    int retry = 0;
+    const int retry_count = 15;
+    while (sntp_get_sync_status() == SNTP_SYNC_STATUS_RESET && ++retry < retry_count) {
+        ESP_LOGI(TAG_APP, "Waiting for system time to be set... (%d/%d)", retry, retry_count);
+        vTaskDelay(2000 / portTICK_PERIOD_MS);
+    }
+    
+    // 设置时区为中国标准时间 (CST, UTC+8)
+    setenv("TZ", "CST-8", 1);
+    tzset();
+
+    time(&now);
+    localtime_r(&now, &timeinfo);
+    
+    char strftime_buf[64];
+    strftime(strftime_buf, sizeof(strftime_buf), "%c", &timeinfo);
+    ESP_LOGI(TAG_APP, "The current date/time in Shanghai is: %s", strftime_buf);
+}
+
 void app_main(void)
 {
     //Initialize NVS
@@ -196,6 +228,9 @@ void app_main(void)
 
     //Init Wi-Fi as a station and connect to the configured AP
     wifi_init_sta();
+
+    // 在 Wi-Fi 连接成功后初始化 SNTP 获取网络时间
+    initialize_sntp();
 
     // MQTT Initialization
     esp_mqtt_client_config_t mqtt_cfg = {
