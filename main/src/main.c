@@ -60,6 +60,7 @@ typedef struct {
     size_t content_len;
     size_t content_cap;
     bool in_round;
+    bool is_calibrated;
 } SenderState;
 
 void Task_LogProcess(void *pvParameters) {
@@ -72,6 +73,7 @@ void Task_LogProcess(void *pvParameters) {
             states[i].content_buf[0] = '\0';
         }
         states[i].content_len = 0;
+        states[i].is_calibrated = false;
     }
 
     for (;;) {
@@ -95,6 +97,7 @@ void Task_LogProcess(void *pvParameters) {
                     t.tm_sec = buf[8];
                     double tx_time = (double)mktime(&t);
                     s->time_offset = packet.timestamp - tx_time;
+                    s->is_calibrated = true;
                 }
                 else if (buf[1] == 0xF0) {
                     // Round start: 0xFF 0xF0 <year_low> <mon> <day> <hour> <min> <sec> <ADC_CH_INFO> <ADC_BUFFER_SIZE>
@@ -106,6 +109,12 @@ void Task_LogProcess(void *pvParameters) {
                     t.tm_min = buf[6];
                     t.tm_sec = buf[7];
                     double base_time = (double)mktime(&t);
+                    
+                    // 对错过了 0x0F 包未完成校准的设备，在第一个发来的数据页对齐时间
+                    if (!s->is_calibrated) {
+                        s->time_offset = packet.timestamp - base_time;
+                        s->is_calibrated = true;
+                    }
                     
                     s->current_round_time = base_time + s->time_offset;
                     s->current_channel_sum = buf[8] >> 4;
