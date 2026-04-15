@@ -164,15 +164,10 @@ void Task_LogProcess(void *pvParameters) {
                 if (s->in_round && s->content_buf) {
                     uint8_t channel_id = buf[0] & 0x0F;
                     uint8_t page_idx = buf[1] & 0x0F;
-                    
+
                     char entry_buf[512];
                     int len = snprintf(entry_buf, sizeof(entry_buf), "{\"channel\":%d,\"page\":%d,\"res\":[", channel_id, page_idx);
-                    
-                    // Structure for BLE notify: [channel_id, page_idx, vol0_l, vol0_h, vol1_l, vol1_h...]
-                    uint8_t ble_pkg[42];
-                    ble_pkg[0] = channel_id;
-                    ble_pkg[1] = page_idx;
-                    
+
                     for (uint8_t i = 0; i < 20; i++) {
                         uint16_t v = 0;
                         uint16_t bitpos = (uint16_t)i * 12;
@@ -182,22 +177,23 @@ void Task_LogProcess(void *pvParameters) {
                                 v |= (1U << b);
                             }
                         }
-                        
-                        ble_pkg[2 + (i*2)]   = v & 0xFF;        // Low byte
-                        ble_pkg[2 + (i*2)+1] = (v >> 8) & 0xFF; // High byte
-                        
-                        float r = -1.0;
+
+                        float r = -1.0f;
                         if (v < V_MAX) {
-                            r = R_REF * v / (float)(4095 - v); 
+                            r = R_REF * v / (float)(4095 - v);
                         }
                         len += snprintf(entry_buf + len, sizeof(entry_buf) - len, "%s%.2f", (i == 0 ? "" : ","), r);
                     }
-                    snprintf(entry_buf + len, sizeof(entry_buf) - len, "]},");
-                    
+
+                    // Send JSON over BLE (closed, no trailing comma)
+                    int close_len = snprintf(entry_buf + len, sizeof(entry_buf) - len, "]}");
                     if (ble_is_connected()) {
-                        ble_notify_data(ble_pkg, 42); // 42 bytes payload push to BLE
+                        ble_notify_data((uint8_t*)entry_buf, (uint16_t)(len + close_len));
                     }
-                    
+
+                    // Append trailing comma for MQTT content_buf accumulation
+                    snprintf(entry_buf + len, sizeof(entry_buf) - len, "]},");
+
                     size_t entry_len = strlen(entry_buf);
                     if (s->content_len + entry_len + 1 > s->content_cap) {
                         s->content_cap *= 2;
@@ -257,8 +253,8 @@ void app_main(void)
     ESP_ERROR_CHECK(nimble_port_init());
     ble_peripheral_init();
 
-    //Init Wi-Fi as a station and connect to the configured AP
-    wifi_init_sta();
+    // 使用从 NVS 加载的配置连接 Wi-Fi（而非 Kconfig 编译时硬编码）
+    wifi_init_sta(g_app_config.wifi_ssid, g_app_config.wifi_pw);
 
     // 启用 Modem-sleep 模式 (Min Modem)，在网络空闲时不关闭 CPU 但会自动关闭 Wi-Fi 射频模块以降低功耗
     esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
@@ -277,9 +273,10 @@ void app_main(void)
     // 初始化 NRF24L01 射频模块并附带队列资源申请
     initRadio();
 
-    // 注册 高优先级 RTOS 接收处理广播任务 (这里设为优先级5，可按需调到 configMAX_PRIORITIES-1)
-    xTaskCreate(Task_Radio, "Task_Radio", 4096, NULL, 5, NULL);
+    // 使用 FreeRTOS 最高优先级，确保任何任务（NimBLE、MQTT、Wi-Fi 协议栈）都无法抢占
+    // Task_Radio，保证 NRF24L01 FIFO 被及时清空。
+    xTaskCreate(Task_Radio, "Task_Radio", 4096, NULL, configMAX_PRIORITIES - 1, NULL);
 
     // 注册 低优先级 RTOS 队列消费与 JSON 序列化打印任务 (优先级2)
-    xTaskCreate(Task_LogProcess, "Task_LogProcess", 4096, NULL, 2, NULL);
+    xTaskCreate(Task_LogProcess, "Task_LogProcess", 8192, NULL, 2, NULL);
 }

@@ -41,7 +41,10 @@ void initRadio(void) {
     // 2. 将 Kconfig 里的引脚分配给 NRF24_t
     radio.cePin = CONFIG_CE_GPIO;
     radio.csnPin = CONFIG_CSN_GPIO;
-    radio.channel = 76;
+    // BLE 广播 ch39 = 2480 MHz，原 NRF ch76 = 2476 MHz 相距仅 4 MHz，存在干扰。
+    // 改为 ch50 = 2450 MHz，远离 BLE 广播频道（ch37=2402, ch38=2426, ch39=2480 MHz）。
+    // 注意：发送端也需同步修改为相同 channel。
+    radio.channel = 50;
     radio.payload = 32;
 
     // 3. 基础初始化 (注意: 此处需确保在 main 中或者函数前已经调用了 spi_bus_initialize)
@@ -76,8 +79,8 @@ void initRadio(void) {
         Nrf24_configRegister(&radio, RX_PW_P0 + i, 32); 
     }
 
-    // 频道同步：十进制 76 信道
-    Nrf24_configRegister(&radio, RF_CH, 76);
+    // 频道同步：十进制 50 信道 (2450 MHz，避开 BLE 广播频道)
+    Nrf24_configRegister(&radio, RF_CH, 50);
 
     // 锁定 Payload 长度 
     radio.payload = 32;

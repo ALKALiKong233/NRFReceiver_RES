@@ -80,6 +80,22 @@ static void print_conn_desc(struct ble_gap_conn_desc *desc) {
              desc->our_ota_addr.val[2], desc->our_ota_addr.val[1], desc->our_ota_addr.val[0]);
 }
 
+static int bleprph_gap_event(struct ble_gap_event *event, void *arg); // 前向声明
+
+// 仅重启 BLE 广播，不重复创建 NimBLE host task。
+// ble_peripheral_init() 只应在 app_main 中调用一次。
+static void bleprph_start_advertise(void) {
+    struct ble_gap_adv_params adv_params;
+    memset(&adv_params, 0, sizeof adv_params);
+    adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;
+    adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;
+    int rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
+                               &adv_params, bleprph_gap_event, NULL);
+    if (rc != 0 && rc != BLE_HS_EALREADY) {
+        ESP_LOGE(TAG, "error restarting adv; rc=%d", rc);
+    }
+}
+
 static int bleprph_gap_event(struct ble_gap_event *event, void *arg) {
     struct ble_gap_conn_desc desc;
     int rc;
@@ -96,16 +112,14 @@ static int bleprph_gap_event(struct ble_gap_event *event, void *arg) {
             is_ble_connected = true;
             conn_handle = event->connect.conn_handle;
         } else {
-            // Restart advertising
-            ble_peripheral_init(); 
+            bleprph_start_advertise();
         }
         return 0;
 
     case BLE_GAP_EVENT_DISCONNECT:
         ESP_LOGI(TAG, "disconnect; reason=%d", event->disconnect.reason);
         is_ble_connected = false;
-        // Restart advertising
-        ble_peripheral_init();
+        bleprph_start_advertise();
         return 0;
         
     case BLE_GAP_EVENT_SUBSCRIBE:
