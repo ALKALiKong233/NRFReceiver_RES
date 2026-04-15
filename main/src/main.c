@@ -143,10 +143,12 @@ void Task_LogProcess(void *pvParameters) {
                             s->content_buf[s->content_len - 1] = '\0';
                         }
                         
-                        size_t pub_len = s->content_len + 256;
+                        size_t pub_len = s->content_len + 384; // 256 base + 128 for uuid field
                         char *pub_buf = malloc(pub_len);
                         if (pub_buf) {
-                            snprintf(pub_buf, pub_len, "{\"ts\":%.0f,\"sender\":%d,\"channel_sum\":%d,\"page\":%d,\"freq\":%d,\"content\":[%s]}", 
+                            snprintf(pub_buf, pub_len,
+                                     "{\"uuid\":\"%s\",\"ts\":%.0f,\"sender\":%d,\"channel_sum\":%d,\"page\":%d,\"freq\":%d,\"content\":[%s]}",
+                                     g_app_config.device_uuid,
                                      s->current_round_time, pipe, s->current_channel_sum, s->current_page_sum, s->current_freq, s->content_buf);
                             ESP_LOGI(TAG_APP, "%s", pub_buf);
                             
@@ -248,6 +250,8 @@ void app_main(void)
     // Initialize custom configuration from NVS
     ESP_ERROR_CHECK(config_manager_init());
     config_manager_load(&g_app_config);
+    // Generate and persist a UUID v4 on first boot (no-op if already exists)
+    config_manager_ensure_uuid(&g_app_config);
 
     // Initialize NimBLE stack (Must be before wifi possibly?)
     ESP_ERROR_CHECK(nimble_port_init());
