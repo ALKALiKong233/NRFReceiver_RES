@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:provider/provider.dart';
 import '../providers/ble_provider.dart';
+import '../l10n/app_localizations.dart';
 import 'chart_screen.dart';
 import 'config_screen.dart';
 import 'log_screen.dart';
@@ -25,9 +26,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     await ble.startScan();
     if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
     if (ble.foundDevices.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No ESP-NRF devices found')),
+        SnackBar(content: Text(l10n.noDevicesFound)),
       );
     } else {
       _showDevicePicker(ble);
@@ -35,17 +37,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showDevicePicker(BleProvider ble) {
+    final l10n = AppLocalizations.of(context);
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('Select Device',
-                  style:
-                      TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(l10n.selectDevice,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold)),
             ),
             ListView.builder(
               shrinkWrap: true,
@@ -70,19 +73,17 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  String _deviceName(BluetoothDevice device) {
-    return device.platformName.isNotEmpty
-        ? device.platformName
-        : device.advName;
-  }
+  String _deviceName(BluetoothDevice device) =>
+      device.platformName.isNotEmpty ? device.platformName : device.advName;
 
   @override
   Widget build(BuildContext context) {
     final ble = Provider.of<BleProvider>(context);
+    final l10n = AppLocalizations.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('NRF RX Monitor'),
+        title: Text(l10n.appTitle),
         actions: [
           if (ble.isScanning)
             const Padding(
@@ -106,19 +107,19 @@ class _HomeScreenState extends State<HomeScreen> {
       body: _screens[_currentIndex],
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _currentIndex,
-        onTap: (index) => setState(() => _currentIndex = index),
-        items: const [
+        onTap: (i) => setState(() => _currentIndex = i),
+        items: [
           BottomNavigationBarItem(
-            icon: Icon(Icons.show_chart),
-            label: 'Waveforms',
+            icon: const Icon(Icons.show_chart),
+            label: l10n.navWaveforms,
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.list_alt),
-            label: 'Log',
+            icon: const Icon(Icons.list_alt),
+            label: l10n.navLog,
           ),
           BottomNavigationBarItem(
-            icon: Icon(Icons.settings),
-            label: 'Config',
+            icon: const Icon(Icons.settings),
+            label: l10n.navConfig,
           ),
         ],
       ),

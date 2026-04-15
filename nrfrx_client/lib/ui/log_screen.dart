@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/ble_provider.dart';
+import '../l10n/app_localizations.dart';
 
 class LogScreen extends StatelessWidget {
   const LogScreen({super.key});
@@ -8,6 +9,7 @@ class LogScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ble = Provider.of<BleProvider>(context, listen: false);
+    final l10n = AppLocalizations.of(context);
 
     return Column(
       children: [
@@ -17,7 +19,7 @@ class LogScreen extends StatelessWidget {
             TextButton.icon(
               onPressed: () => ble.clearLogs(),
               icon: const Icon(Icons.delete_outline),
-              label: const Text('Clear'),
+              label: Text(l10n.clearLog),
             ),
           ],
         ),
@@ -27,9 +29,9 @@ class LogScreen extends StatelessWidget {
             builder: (ctx, snap) {
               final logs = snap.data ?? List.unmodifiable(ble.logs);
               if (logs.isEmpty) {
-                return const Center(
-                  child: Text('No data received yet',
-                      style: TextStyle(color: Colors.grey)),
+                return Center(
+                  child: Text(l10n.noDataYet,
+                      style: const TextStyle(color: Colors.grey)),
                 );
               }
               return ListView.builder(
@@ -38,8 +40,8 @@ class LogScreen extends StatelessWidget {
                 itemBuilder: (_, i) {
                   final entry = logs[logs.length - 1 - i];
                   return Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     child: SelectableText(
                       entry,
                       style: const TextStyle(

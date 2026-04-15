@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:provider/provider.dart';
 import '../providers/ble_provider.dart';
 import '../providers/mqtt_provider.dart';
+import '../l10n/app_localizations.dart';
 
 enum DataSource { ble, mqtt }
 
@@ -27,24 +28,22 @@ class _ChartScreenState extends State<ChartScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ble = Provider.of<BleProvider>(context);
+    final ble  = Provider.of<BleProvider>(context);
     final mqtt = Provider.of<MqttProvider>(context);
-
-    final bool bleActive = ble.isConnected;
-    final bool mqttActive = mqtt.isRunning;
+    final l10n = AppLocalizations.of(context);
 
     return Column(
       children: [
-        // ── Source selector ──────────────────────────────────────────────
+        // ── Data-source selector ─────────────────────────────────────────
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: SegmentedButton<DataSource>(
             segments: [
               ButtonSegment(
                 value: DataSource.ble,
-                label: const Text('BLE'),
+                label: Text(l10n.bleSource),
                 icon: Icon(
-                  bleActive
+                  ble.isConnected
                       ? Icons.bluetooth_connected
                       : Icons.bluetooth_disabled,
                   size: 16,
@@ -52,9 +51,9 @@ class _ChartScreenState extends State<ChartScreen> {
               ),
               ButtonSegment(
                 value: DataSource.mqtt,
-                label: const Text('MQTT'),
+                label: Text(l10n.mqttSource),
                 icon: Icon(
-                  mqttActive ? Icons.cloud_done : Icons.cloud_off,
+                  mqtt.isRunning ? Icons.cloud_done : Icons.cloud_off,
                   size: 16,
                 ),
               ),
@@ -64,13 +63,60 @@ class _ChartScreenState extends State<ChartScreen> {
           ),
         ),
 
-        // ── Chart area ───────────────────────────────────────────────────
+        // ── UUID device selector (MQTT only) ─────────────────────────────
+        if (_source == DataSource.mqtt && mqtt.knownUuids.isNotEmpty)
+          _UuidSelector(mqtt: mqtt, l10n: l10n),
+
+        // ── Chart ────────────────────────────────────────────────────────
         Expanded(
           child: _source == DataSource.ble
-              ? _BleChart(ble: ble, colors: _channelColors)
-              : _MqttChart(mqtt: mqtt, colors: _channelColors),
+              ? _BleChart(ble: ble, colors: _channelColors, l10n: l10n)
+              : _MqttChart(mqtt: mqtt, colors: _channelColors, l10n: l10n),
         ),
       ],
+    );
+  }
+}
+
+// ── UUID chip strip ───────────────────────────────────────────────────────────
+
+class _UuidSelector extends StatelessWidget {
+  const _UuidSelector({required this.mqtt, required this.l10n});
+  final MqttProvider mqtt;
+  final AppLocalizations l10n;
+
+  /// Show only the first segment of the UUID (8 hex chars before the first '-').
+  static String _shortId(String uuid) =>
+      uuid.contains('-') ? uuid.substring(0, uuid.indexOf('-')) : uuid;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 42,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        itemCount: mqtt.knownUuids.length,
+        separatorBuilder: (context, index) => const SizedBox(width: 6),
+        itemBuilder: (_, i) {
+          final uuid = mqtt.knownUuids[i];
+          final selected = mqtt.selectedUuid == uuid;
+          return ChoiceChip(
+            label: Text(
+              _shortId(uuid),
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                color: selected ? Colors.white : null,
+              ),
+            ),
+            selected: selected,
+            selectedColor: Theme.of(context).colorScheme.primary,
+            tooltip: uuid,
+            onSelected: (_) => mqtt.selectDevice(uuid),
+          );
+        },
+      ),
     );
   }
 }
@@ -78,10 +124,11 @@ class _ChartScreenState extends State<ChartScreen> {
 // ── BLE chart ─────────────────────────────────────────────────────────────────
 
 class _BleChart extends StatelessWidget {
-  const _BleChart({required this.ble, required this.colors});
-
+  const _BleChart(
+      {required this.ble, required this.colors, required this.l10n});
   final BleProvider ble;
   final List<Color> colors;
+  final AppLocalizations l10n;
 
   @override
   Widget build(BuildContext context) {
@@ -90,20 +137,20 @@ class _BleChart extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.bluetooth_disabled,
-                size: 64, color: Colors.grey),
+            const Icon(Icons.bluetooth_disabled, size: 64, color: Colors.grey),
             const SizedBox(height: 16),
-            const Text('Not connected to NRF Bridge',
-                style: TextStyle(fontSize: 18, color: Colors.grey)),
+            Text(l10n.notConnected,
+                style: const TextStyle(fontSize: 18, color: Colors.grey)),
             if (ble.isScanning) ...[
               const SizedBox(height: 8),
               const CircularProgressIndicator(),
               const SizedBox(height: 8),
-              const Text('Scanning...'),
+              Text(l10n.scanning),
             ],
+            const SizedBox(height: 12),
             ElevatedButton(
               onPressed: () => ble.startScan(),
-              child: const Text('Scan & Connect'),
+              child: Text(l10n.scanAndConnect),
             ),
           ],
         ),
@@ -114,7 +161,7 @@ class _BleChart extends StatelessWidget {
       stream: ble.dataStream,
       builder: (context, snapshot) {
         if (!snapshot.hasData || snapshot.data!.isEmpty) {
-          return const Center(child: Text('Waiting for channel data...'));
+          return Center(child: Text(l10n.waitingForData));
         }
         return _LineChart(data: snapshot.data!, colors: colors);
       },
@@ -125,10 +172,11 @@ class _BleChart extends StatelessWidget {
 // ── MQTT chart ────────────────────────────────────────────────────────────────
 
 class _MqttChart extends StatelessWidget {
-  const _MqttChart({required this.mqtt, required this.colors});
-
+  const _MqttChart(
+      {required this.mqtt, required this.colors, required this.l10n});
   final MqttProvider mqtt;
   final List<Color> colors;
+  final AppLocalizations l10n;
 
   @override
   Widget build(BuildContext context) {
@@ -139,11 +187,11 @@ class _MqttChart extends StatelessWidget {
           children: [
             const Icon(Icons.cloud_off, size: 64, color: Colors.grey),
             const SizedBox(height: 16),
-            const Text('Built-in MQTT broker is not running',
-                style: TextStyle(fontSize: 18, color: Colors.grey)),
+            Text(l10n.brokerNotRunning,
+                style: const TextStyle(fontSize: 18, color: Colors.grey)),
             const SizedBox(height: 8),
-            const Text('Start it in the Config tab',
-                style: TextStyle(color: Colors.grey)),
+            Text(l10n.startInConfig,
+                style: const TextStyle(color: Colors.grey)),
           ],
         ),
       );
@@ -158,11 +206,13 @@ class _MqttChart extends StatelessWidget {
             children: [
               const Icon(Icons.cloud_done, size: 48, color: Colors.green),
               const SizedBox(height: 12),
-              const Text('Broker running — waiting for ESP32 data...'),
+              Text(l10n.brokerRunningWaiting),
               const SizedBox(height: 8),
-              Text('Address: mqtt://${mqtt.brokerAddress}',
-                  style: const TextStyle(
-                      fontFamily: 'monospace', fontSize: 12)),
+              Text(
+                l10n.brokerAddressLabel('mqtt://${mqtt.brokerAddress}'),
+                style:
+                    const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              ),
             ],
           );
         }
@@ -172,17 +222,16 @@ class _MqttChart extends StatelessWidget {
   }
 }
 
-// ── Shared line chart widget ──────────────────────────────────────────────────
+// ── Shared line chart ─────────────────────────────────────────────────────────
 
 class _LineChart extends StatelessWidget {
   const _LineChart({required this.data, required this.colors});
-
   final Map<int, List<double>> data;
   final List<Color> colors;
 
   @override
   Widget build(BuildContext context) {
-    List<LineChartBarData> lineBarsData = [];
+    final List<LineChartBarData> lineBarsData = [];
     double maxY = 1.0;
 
     for (final ch in data.keys) {
@@ -190,9 +239,7 @@ class _LineChart extends StatelessWidget {
       for (int i = 0; i < data[ch]!.length; i++) {
         final double v = data[ch]![i];
         if (v > maxY) maxY = v;
-        if (v >= 0 && v < 50000) {
-          spots.add(FlSpot(i.toDouble(), v));
-        }
+        if (v >= 0 && v < 50000) spots.add(FlSpot(i.toDouble(), v));
       }
       if (spots.isNotEmpty) {
         lineBarsData.add(LineChartBarData(
@@ -218,19 +265,15 @@ class _LineChart extends StatelessWidget {
                 maxY: maxY + 1000,
                 titlesData: FlTitlesData(
                   leftTitles: AxisTitles(
-                    sideTitles:
-                        SideTitles(showTitles: true, reservedSize: 40),
+                    sideTitles: SideTitles(showTitles: true, reservedSize: 40),
                   ),
                   rightTitles: AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
+                      sideTitles: SideTitles(showTitles: false)),
                   bottomTitles: AxisTitles(
-                    sideTitles:
-                        SideTitles(showTitles: true, reservedSize: 30),
+                    sideTitles: SideTitles(showTitles: true, reservedSize: 30),
                   ),
                   topTitles: AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
+                      sideTitles: SideTitles(showTitles: false)),
                 ),
                 gridData: const FlGridData(show: false),
                 borderData: FlBorderData(show: true),
@@ -239,7 +282,7 @@ class _LineChart extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Wrap(
-            spacing: 12.0,
+            spacing: 12,
             children: data.keys.map((ch) {
               return Row(
                 mainAxisSize: MainAxisSize.min,

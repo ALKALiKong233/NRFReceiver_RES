@@ -6,32 +6,48 @@ import '../services/mqtt_broker.dart';
 
 /// Provides MQTT data to the UI.
 ///
-/// Starts an embedded MQTT v3.1.1 broker on [brokerPort] so that an ESP32
-/// publishing to `nrfrx/data` on the phone's IP address can send data without
-/// requiring an external broker.
+/// Starts an embedded MQTT v3.1.1 broker so ESP32 devices can publish to
+/// `nrfrx/data` without an external broker.
 ///
-/// The ESP32 publishes full-round JSON:
-///   {"ts":T,"sender":N,"channel_sum":N,"page":N,"freq":N,
-///    "content":[{"channel":N,"page":N,"res":[f0..f19]}, ...]}
+/// Each ESP32 device publishes with its own `uuid` field:
+///   {"uuid":"...","ts":T,"sender":N,...,"content":[{"channel":N,"res":[...]}]}
 ///
-/// Each entry in `content` is unpacked into [channelData] and logged.
+/// The provider tracks channel data per UUID and lets the UI switch between
+/// devices via [selectDevice].
 class MqttProvider with ChangeNotifier {
   static const int brokerPort = 1883;
 
   final MqttBroker _broker = MqttBroker();
 
-  /// Real-time channel data: channel ID -> list of R values (newest last, max 200)
-  Map<int, List<double>> channelData = {};
+  // ── Per-device state ─────────────────────────────────────────────────────
 
-  /// Received log entries (newest last, max 200)
-  final List<String> logs = [];
+  /// uuid → (channel → list of R values)
+  final Map<String, Map<int, List<double>>> _deviceData = {};
+
+  /// UUIDs seen so far, in order of first appearance.
+  List<String> knownUuids = [];
+
+  /// Currently selected device UUID (null until first message arrives).
+  String? selectedUuid;
+
+  /// Channel data for the currently selected device.
+  Map<int, List<double>> get channelData =>
+      selectedUuid != null ? (_deviceData[selectedUuid] ?? {}) : {};
+
+  // ── Broker / IP ──────────────────────────────────────────────────────────
 
   String? _localIp;
   String? get localIp => _localIp;
   bool get isRunning => _broker.isRunning;
-
   String get brokerAddress =>
-      _localIp != null ? '$_localIp:$brokerPort' : '(detecting IP...)';
+      _localIp != null ? '$_localIp:$brokerPort' : '...';
+
+  // ── Log ─────────────────────────────────────────────────────────────────
+
+  /// Global log of all received JSON payloads (newest last, max 200 entries).
+  final List<String> logs = [];
+
+  // ── Streams ──────────────────────────────────────────────────────────────
 
   final StreamController<Map<int, List<double>>> _dataStreamController =
       StreamController<Map<int, List<double>>>.broadcast();
@@ -41,6 +57,8 @@ class MqttProvider with ChangeNotifier {
   final StreamController<List<String>> _logStreamController =
       StreamController<List<String>>.broadcast();
   Stream<List<String>> get logStream => _logStreamController.stream;
+
+  // ── Lifecycle ────────────────────────────────────────────────────────────
 
   MqttProvider() {
     _broker.addPublishListener(_onPublish);
@@ -53,7 +71,7 @@ class MqttProvider with ChangeNotifier {
       _localIp = await getLocalIpAddress();
       notifyListeners();
     } catch (e) {
-      debugPrint("MqttProvider: failed to start broker: $e");
+      debugPrint('MqttProvider: failed to start broker: $e');
     }
   }
 
@@ -66,6 +84,26 @@ class MqttProvider with ChangeNotifier {
     logs.clear();
     _logStreamController.add([]);
   }
+
+  /// Switch the active device. Immediately pushes the device's existing data
+  /// to [dataStream] so the chart updates without waiting for new packets.
+  void selectDevice(String uuid) {
+    if (!knownUuids.contains(uuid) || selectedUuid == uuid) return;
+    selectedUuid = uuid;
+    _dataStreamController.add(channelData);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _broker.removePublishListener(_onPublish);
+    _broker.stop();
+    _dataStreamController.close();
+    _logStreamController.close();
+    super.dispose();
+  }
+
+  // ── Internal ─────────────────────────────────────────────────────────────
 
   void _onPublish(String topic, Uint8List payload) {
     if (topic != 'nrfrx/data') return;
@@ -81,9 +119,25 @@ class MqttProvider with ChangeNotifier {
   void _parseMqttMessage(String jsonStr) {
     try {
       final map = jsonDecode(jsonStr) as Map<String, dynamic>;
+      final String uuid =
+          (map['uuid'] as String?)?.trim().isNotEmpty == true
+              ? map['uuid'] as String
+              : 'unknown';
+
       final contentRaw = map['content'];
       if (contentRaw is! List) return;
 
+      // Register new device
+      final bool isNew = !_deviceData.containsKey(uuid);
+      if (isNew) {
+        _deviceData[uuid] = {};
+        knownUuids = List.unmodifiable([...knownUuids, uuid]);
+        selectedUuid ??= uuid; // auto-select first device
+        // Notify UI so the UUID chip strip appears
+        notifyListeners();
+      }
+
+      final deviceCh = _deviceData[uuid]!;
       for (final item in contentRaw) {
         if (item is! Map<String, dynamic>) continue;
         final int channel = (item['channel'] as num).toInt();
@@ -91,9 +145,8 @@ class MqttProvider with ChangeNotifier {
         if (resList is! List) continue;
         final List<double> res =
             resList.map((v) => (v as num).toDouble()).toList();
-
-        channelData.putIfAbsent(channel, () => []).addAll(res);
-        final chList = channelData[channel]!;
+        deviceCh.putIfAbsent(channel, () => []).addAll(res);
+        final chList = deviceCh[channel]!;
         if (chList.length > 200) {
           chList.removeRange(0, chList.length - 200);
         }
@@ -101,20 +154,14 @@ class MqttProvider with ChangeNotifier {
 
       logs.add(jsonStr);
       if (logs.length > 200) logs.removeAt(0);
-
       _logStreamController.add(List.unmodifiable(logs));
-      _dataStreamController.add(channelData);
-    } catch (e) {
-      debugPrint("MqttProvider: JSON parse error: $e");
-    }
-  }
 
-  @override
-  void dispose() {
-    _broker.removePublishListener(_onPublish);
-    _broker.stop();
-    _dataStreamController.close();
-    _logStreamController.close();
-    super.dispose();
+      // Only push data stream for the selected device
+      if (uuid == selectedUuid) {
+        _dataStreamController.add(channelData);
+      }
+    } catch (e) {
+      debugPrint('MqttProvider: JSON parse error: $e');
+    }
   }
 }
