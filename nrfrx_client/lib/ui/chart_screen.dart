@@ -10,14 +10,13 @@ class ChartScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final bleProvider = Provider.of<BleProvider>(context);
 
-    // List of colors for different channels
     final List<Color> channelColors = [
       Colors.red,
       Colors.blue,
       Colors.green,
       Colors.orange,
       Colors.purple,
-      Colors.pink
+      Colors.pink,
     ];
 
     if (!bleProvider.isConnected) {
@@ -27,14 +26,15 @@ class ChartScreen extends StatelessWidget {
           children: [
             const Icon(Icons.bluetooth_disabled, size: 64, color: Colors.grey),
             const SizedBox(height: 16),
-            const Text("Not connected to NRF Bridge", style: TextStyle(fontSize: 18, color: Colors.grey)),
+            const Text('Not connected to NRF Bridge',
+                style: TextStyle(fontSize: 18, color: Colors.grey)),
             if (bleProvider.isScanning) const CircularProgressIndicator(),
             if (bleProvider.isScanning) const SizedBox(height: 8),
-            if (bleProvider.isScanning) const Text("Scanning..."),
+            if (bleProvider.isScanning) const Text('Scanning...'),
             ElevatedButton(
-              onPressed: () => bleProvider.scanAndConnect(),
+              onPressed: () => bleProvider.startScan(),
               child: const Text('Scan & Connect'),
-            )
+            ),
           ],
         ),
       );
@@ -44,22 +44,21 @@ class ChartScreen extends StatelessWidget {
       stream: bleProvider.dataStream,
       builder: (context, snapshot) {
         if (!snapshot.hasData || snapshot.data!.isEmpty) {
-          return const Center(child: Text("Waiting for channel data..."));
+          return const Center(child: Text('Waiting for channel data...'));
         }
 
         final data = snapshot.data!;
-        
+
         List<LineChartBarData> lineBarsData = [];
         double maxY = 1.0;
-        double minY = 0.0;
+        const double minY = 0.0;
 
-        for (int ch in data.keys) {
+        for (final ch in data.keys) {
           List<FlSpot> spots = [];
           for (int i = 0; i < data[ch]!.length; i++) {
-            double v = data[ch]![i];
+            final double v = data[ch]![i];
             if (v > maxY) maxY = v;
-            // Ignore -1 markers or extremely huge outliers for simple display bounds
-            if (v >= 0 && v < 50000) { 
+            if (v >= 0 && v < 50000) {
               spots.add(FlSpot(i.toDouble(), v));
             }
           }
@@ -70,7 +69,7 @@ class ChartScreen extends StatelessWidget {
               color: channelColors[ch % channelColors.length],
               barWidth: 2,
               isStrokeCapRound: false,
-              dotData: FlDotData(show: false),
+              dotData: const FlDotData(show: false),
             ));
           }
         }
@@ -84,45 +83,49 @@ class ChartScreen extends StatelessWidget {
                   LineChartData(
                     lineBarsData: lineBarsData,
                     minY: minY,
-                    maxY: maxY + 1000, // Top margin
+                    maxY: maxY + 1000,
                     titlesData: FlTitlesData(
                       leftTitles: AxisTitles(
-                        sideTitles: SideTitles(showTitles: true, reservedSize: 40),
+                        sideTitles:
+                            SideTitles(showTitles: true, reservedSize: 40),
                       ),
                       rightTitles: AxisTitles(
                         sideTitles: SideTitles(showTitles: false),
                       ),
                       bottomTitles: AxisTitles(
-                        sideTitles: SideTitles(showTitles: true, reservedSize: 30),
+                        sideTitles:
+                            SideTitles(showTitles: true, reservedSize: 30),
                       ),
                       topTitles: AxisTitles(
                         sideTitles: SideTitles(showTitles: false),
                       ),
                     ),
-                    gridData: FlGridData(show: false),
+                    gridData: const FlGridData(show: false),
                     borderData: FlBorderData(show: true),
                   ),
                 ),
               ),
               const SizedBox(height: 10),
-              // Legend
               Wrap(
                 spacing: 12.0,
                 children: data.keys.map((ch) {
                   return Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(width: 12, height: 12, color: channelColors[ch % channelColors.length]),
+                      Container(
+                          width: 12,
+                          height: 12,
+                          color: channelColors[ch % channelColors.length]),
                       const SizedBox(width: 4),
-                      Text("CH \$ch"),
+                      Text('CH $ch'),
                     ],
                   );
                 }).toList(),
-              )
+              ),
             ],
           ),
         );
-      }
+      },
     );
   }
 }
