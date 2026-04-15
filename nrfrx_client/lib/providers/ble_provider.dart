@@ -162,7 +162,8 @@ class BleProvider with ChangeNotifier {
   }
 
   Future<bool> sendConfig(
-      String ssid, String pw, String mqtt, List<int> mac) async {
+      String ssid, String pw, String mqtt, List<int> mac,
+      {bool mqttEnabled = true}) async {
     if (connectedDevice == null || !isConnected) return false;
 
     try {
@@ -177,8 +178,13 @@ class BleProvider with ChangeNotifier {
                 .toString()
                 .toLowerCase()
                 .contains(chrConfigUUIDFragment)) {
-              final payload = jsonEncode(
-                  {'ssid': ssid, 'pw': pw, 'mqtt': mqtt, 'mac': mac});
+              final payload = jsonEncode({
+                'ssid': ssid,
+                'pw': pw,
+                'mqtt': mqtt,
+                'mac': mac,
+                'mqtt_enabled': mqttEnabled,
+              });
               await char.write(utf8.encode(payload), withoutResponse: false);
               return true;
             }

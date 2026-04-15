@@ -4,6 +4,8 @@
 #include "esp_system.h"
 #include <string.h>
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "host/ble_hs.h"
@@ -138,6 +140,14 @@ static int bleprph_gap_event(struct ble_gap_event *event, void *arg) {
     return 0;
 }
 
+// Task that delays briefly and then restarts the chip.
+// Spawned from within the GATT callback so the ATT Write Response can be
+// sent before the reboot happens.
+static void deferred_restart_task(void *arg) {
+    vTaskDelay(pdMS_TO_TICKS(500));
+    esp_restart();
+}
+
 // Config string processing
 static void process_config_write(const uint8_t* data, uint16_t len) {
     // Parse incoming JSON config payload
@@ -185,15 +195,19 @@ static void process_config_write(const uint8_t* data, uint16_t len) {
         }
     }
 
+    cJSON *mqtt_enabled = cJSON_GetObjectItem(root, "mqtt_enabled");
+    if (cJSON_IsBool(mqtt_enabled)) {
+        new_cfg.mqtt_enabled = cJSON_IsTrue(mqtt_enabled) ? 1 : 0;
+    }
+
     cJSON_Delete(root);
 
-    // Save and restart
-    ESP_LOGI(TAG, "Saving new configuration to NVS and rebooting...");
+    // Save and schedule a deferred restart so NimBLE can send the
+    // ATT Write Response before the chip reboots.
+    ESP_LOGI(TAG, "Saving new configuration to NVS...");
     config_manager_save(&new_cfg);
-    
-    // A small delay to let BLE ack happen, then restart
-    vTaskDelay(pdMS_TO_TICKS(1000));
-    esp_restart();
+    ESP_LOGI(TAG, "Rebooting in 500 ms...");
+    xTaskCreate(deferred_restart_task, "ble_rst", 1024, NULL, 5, NULL);
 }
 
 static int gatt_svr_chr_access(uint16_t conn_handle, uint16_t attr_handle,

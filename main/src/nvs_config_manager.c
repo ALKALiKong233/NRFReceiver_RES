@@ -8,17 +8,19 @@ static const char* TAG = "CONFIG_MGR";
 static const char* NVS_NAMESPACE = "app_cfg";
 
 // NVS keys
-static const char* KEY_WIFI_SSID = "wifi_ssid";
-static const char* KEY_WIFI_PW   = "wifi_pw";
-static const char* KEY_MQTT_URI  = "mqtt_uri";
-static const char* KEY_NRF_RX    = "nrf_rx_addr";
+static const char* KEY_WIFI_SSID  = "wifi_ssid";
+static const char* KEY_WIFI_PW    = "wifi_pw";
+static const char* KEY_MQTT_URI   = "mqtt_uri";
+static const char* KEY_NRF_RX     = "nrf_rx_addr";
+static const char* KEY_MQTT_EN    = "mqtt_en";
 
 // Default settings
 AppConfig g_app_config = {
     .wifi_ssid = "myssid",
     .wifi_pw = "mypassword",
     .mqtt_uri = "mqtt://192.168.1.100:1883",
-    .nrf_rx_addr = {0xE7, 0xE7, 0xE7, 0xE7, 0xE7} // Addr pipe 0 defaults
+    .nrf_rx_addr = {0xE7, 0xE7, 0xE7, 0xE7, 0xE7}, // Addr pipe 0 defaults
+    .mqtt_enabled = 1
 };
 
 esp_err_t config_manager_init(void) {
@@ -68,8 +70,15 @@ esp_err_t config_manager_load(AppConfig* config) {
     // Load NRF RX Addr
     required_size = sizeof(config->nrf_rx_addr);
     if (nvs_get_blob(my_handle, KEY_NRF_RX, config->nrf_rx_addr, &required_size) == ESP_OK) {
-        ESP_LOGI(TAG, "Loaded NRF RX Addr: %02X:%02X:%02X:%02X:%02X", 
+        ESP_LOGI(TAG, "Loaded NRF RX Addr: %02X:%02X:%02X:%02X:%02X",
             config->nrf_rx_addr[0], config->nrf_rx_addr[1], config->nrf_rx_addr[2], config->nrf_rx_addr[3], config->nrf_rx_addr[4]);
+    }
+
+    // Load MQTT enabled flag
+    uint8_t mqtt_en = 1;
+    if (nvs_get_u8(my_handle, KEY_MQTT_EN, &mqtt_en) == ESP_OK) {
+        config->mqtt_enabled = mqtt_en;
+        ESP_LOGI(TAG, "Loaded mqtt_enabled: %d", config->mqtt_enabled);
     }
 
     nvs_close(my_handle);
@@ -98,6 +107,10 @@ esp_err_t config_manager_save(const AppConfig* config) {
 
     // Write Blob
     err = nvs_set_blob(my_handle, KEY_NRF_RX, config->nrf_rx_addr, sizeof(config->nrf_rx_addr));
+    if (err != ESP_OK) return err;
+
+    // Write MQTT enabled flag
+    err = nvs_set_u8(my_handle, KEY_MQTT_EN, config->mqtt_enabled);
     if (err != ESP_OK) return err;
 
     // Commit changes

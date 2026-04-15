@@ -262,13 +262,18 @@ void app_main(void)
     // 在 Wi-Fi 连接成功后初始化 SNTP 获取网络时间
     initialize_sntp();
 
-    // MQTT Initialization (using URI from loaded config)
-    esp_mqtt_client_config_t mqtt_cfg = {
-        .broker.address.uri = g_app_config.mqtt_uri,
-    };
-    mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
-    esp_mqtt_client_register_event(mqtt_client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
-    esp_mqtt_client_start(mqtt_client);
+    // MQTT Initialization (using URI from loaded config, only if enabled)
+    if (g_app_config.mqtt_enabled) {
+        esp_mqtt_client_config_t mqtt_cfg = {
+            .broker.address.uri = g_app_config.mqtt_uri,
+        };
+        mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
+        esp_mqtt_client_register_event(mqtt_client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
+        esp_mqtt_client_start(mqtt_client);
+        ESP_LOGI(TAG_APP, "MQTT enabled, connecting to %s", g_app_config.mqtt_uri);
+    } else {
+        ESP_LOGI(TAG_APP, "MQTT disabled by config.");
+    }
 
     // 初始化 NRF24L01 射频模块并附带队列资源申请
     initRadio();

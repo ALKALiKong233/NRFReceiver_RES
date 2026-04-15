@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../providers/ble_provider.dart';
+import '../providers/mqtt_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ConfigScreen extends StatefulWidget {
@@ -17,6 +19,7 @@ class _ConfigScreenState extends State<ConfigScreen> {
   final _macController = TextEditingController();
 
   bool _isSaving = false;
+  bool _mqttEnabled = true;
 
   @override
   void initState() {
@@ -33,6 +36,7 @@ class _ConfigScreenState extends State<ConfigScreen> {
           prefs.getString('mqtt_uri') ?? 'mqtt://192.168.1.100:1883';
       _macController.text =
           prefs.getString('nrf_mac') ?? '231,231,231,231,231';
+      _mqttEnabled = prefs.getBool('mqtt_enabled') ?? true;
     });
   }
 
@@ -42,6 +46,7 @@ class _ConfigScreenState extends State<ConfigScreen> {
     prefs.setString('wifi_pw', _pwController.text);
     prefs.setString('mqtt_uri', _mqttController.text);
     prefs.setString('nrf_mac', _macController.text);
+    prefs.setBool('mqtt_enabled', _mqttEnabled);
   }
 
   Future<void> _sendToDevice() async {
@@ -65,7 +70,7 @@ class _ConfigScreenState extends State<ConfigScreen> {
     }
 
     try {
-      List<int> macHex = _macController.text
+      final macHex = _macController.text
           .split(',')
           .map((s) => int.parse(s.trim()))
           .toList();
@@ -73,11 +78,12 @@ class _ConfigScreenState extends State<ConfigScreen> {
         throw Exception('MAC must contain exactly 5 comma-separated bytes');
       }
 
-      bool success = await ble.sendConfig(
+      final success = await ble.sendConfig(
         _ssidController.text,
         _pwController.text,
         _mqttController.text,
         macHex,
+        mqttEnabled: _mqttEnabled,
       );
 
       if (success) {
@@ -99,12 +105,100 @@ class _ConfigScreenState extends State<ConfigScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final mqtt = Provider.of<MqttProvider>(context);
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Network & MQTT Configuration',
+          // ── Built-in MQTT Broker ───────────────────────────────────────
+          const Text('Built-in MQTT Broker',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        mqtt.isRunning
+                            ? Icons.cloud_done
+                            : Icons.cloud_off,
+                        color: mqtt.isRunning ? Colors.green : Colors.grey,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        mqtt.isRunning ? 'Running' : 'Stopped',
+                        style: TextStyle(
+                            color: mqtt.isRunning ? Colors.green : Colors.grey,
+                            fontWeight: FontWeight.w600),
+                      ),
+                      const Spacer(),
+                      ElevatedButton(
+                        onPressed: mqtt.isRunning
+                            ? () => mqtt.stopBroker()
+                            : () => mqtt.startBroker(),
+                        child: Text(mqtt.isRunning ? 'Stop' : 'Start'),
+                      ),
+                    ],
+                  ),
+                  if (mqtt.isRunning) ...[
+                    const SizedBox(height: 8),
+                    const Text('MQTT address for ESP32:',
+                        style: TextStyle(fontSize: 12, color: Colors.grey)),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SelectableText(
+                            'mqtt://${mqtt.brokerAddress}',
+                            style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.copy, size: 18),
+                          tooltip: 'Copy',
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(
+                                text:
+                                    'mqtt://${mqtt.brokerAddress}'));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                  content: Text('Address copied to clipboard'),
+                                  duration: Duration(seconds: 1)),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                        'Tap the address to use it as MQTT URI below',
+                        style: TextStyle(fontSize: 11, color: Colors.grey)),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _mqttController.text =
+                            'mqtt://${mqtt.brokerAddress}';
+                      }),
+                      child: const Text('Use as MQTT URI'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 20),
+
+          // ── ESP32 Config ───────────────────────────────────────────────
+          const Text('ESP32 Network & MQTT Configuration',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           const SizedBox(height: 16),
           TextField(
@@ -125,12 +219,22 @@ class _ConfigScreenState extends State<ConfigScreen> {
             decoration: const InputDecoration(
                 labelText: 'MQTT URI', border: OutlineInputBorder()),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 12),
+          SwitchListTile(
+            title: const Text('Enable MQTT publishing'),
+            subtitle: const Text(
+                'When off, ESP32 only streams via BLE and saves power'),
+            value: _mqttEnabled,
+            onChanged: (v) => setState(() => _mqttEnabled = v),
+            contentPadding: EdgeInsets.zero,
+          ),
+
+          const SizedBox(height: 16),
           const Text('NRF24L01 RX Address',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           const Text(
-              'Format as 5 comma-separated integers (0-255). Default is 231,231,231,231,231 (0xE7)'),
+              'Format: 5 comma-separated integers (0-255). Default: 231,231,231,231,231'),
           const SizedBox(height: 8),
           TextField(
             controller: _macController,
