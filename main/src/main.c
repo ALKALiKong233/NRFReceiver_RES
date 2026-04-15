@@ -238,6 +238,9 @@ void app_main(void)
     //Init Wi-Fi as a station and connect to the configured AP
     wifi_init_sta();
 
+    // 启用 Modem-sleep 模式 (Min Modem)，在网络空闲时不关闭 CPU 但会自动关闭 Wi-Fi 射频模块以降低功耗
+    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+
     // 在 Wi-Fi 连接成功后初始化 SNTP 获取网络时间
     initialize_sntp();
 
