@@ -18,13 +18,15 @@
 #include <time.h>
 #include <sys/time.h>
 
+#include "nvs_config_manager.h"
+#include "ble_service.h"
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+
 #define V_MAX 4095
 #define R_REF 10000.0f
 
 static const char *TAG_APP = "APP_LOG";
-
-// 配置你的 MQTT Broker 地址
-#define MQTT_BROKER_URI CONFIG_MQTT_BROKER_URI
 
 esp_mqtt_client_handle_t mqtt_client = NULL;
 
@@ -127,7 +129,15 @@ void Task_LogProcess(void *pvParameters) {
                 else if (buf[1] == 0xF1) {
                     // Round end: 0xFF 0xF1
                     if (s->in_round && s->content_buf) {
-                        // Output JSON
+                        // Notify over BLE if requested and client is connected
+                        if (ble_is_connected()) {
+                            // Struct to hold raw byte payload per channel: [channel, page, values(20*2=40 bytes)] -> 42 bytes
+                            // Note: this represents parsing it locally for BLE streams.
+                            // In this iteration to remain simple over BLE we can push small packets in real time 
+                            // below in the standard parsing block. Or we can just send summary packets here.
+                        }
+                        
+                        // Output JSON...
                         // Remove trailing comma from content_buf if it exists
                         if (s->content_len > 0 && s->content_buf[s->content_len - 1] == ',') {
                             s->content_buf[s->content_len - 1] = '\0';
@@ -158,6 +168,11 @@ void Task_LogProcess(void *pvParameters) {
                     char entry_buf[512];
                     int len = snprintf(entry_buf, sizeof(entry_buf), "{\"channel\":%d,\"page\":%d,\"res\":[", channel_id, page_idx);
                     
+                    // Structure for BLE notify: [channel_id, page_idx, vol0_l, vol0_h, vol1_l, vol1_h...]
+                    uint8_t ble_pkg[42];
+                    ble_pkg[0] = channel_id;
+                    ble_pkg[1] = page_idx;
+                    
                     for (uint8_t i = 0; i < 20; i++) {
                         uint16_t v = 0;
                         uint16_t bitpos = (uint16_t)i * 12;
@@ -168,6 +183,9 @@ void Task_LogProcess(void *pvParameters) {
                             }
                         }
                         
+                        ble_pkg[2 + (i*2)]   = v & 0xFF;        // Low byte
+                        ble_pkg[2 + (i*2)+1] = (v >> 8) & 0xFF; // High byte
+                        
                         float r = -1.0;
                         if (v < V_MAX) {
                             r = R_REF * v / (float)(4095 - v); 
@@ -175,6 +193,10 @@ void Task_LogProcess(void *pvParameters) {
                         len += snprintf(entry_buf + len, sizeof(entry_buf) - len, "%s%.2f", (i == 0 ? "" : ","), r);
                     }
                     snprintf(entry_buf + len, sizeof(entry_buf) - len, "]},");
+                    
+                    if (ble_is_connected()) {
+                        ble_notify_data(ble_pkg, 42); // 42 bytes payload push to BLE
+                    }
                     
                     size_t entry_len = strlen(entry_buf);
                     if (s->content_len + entry_len + 1 > s->content_cap) {
@@ -227,13 +249,13 @@ static void initialize_sntp(void)
 
 void app_main(void)
 {
-    //Initialize NVS
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-      ESP_ERROR_CHECK(nvs_flash_erase());
-      ret = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(ret);
+    // Initialize custom configuration from NVS
+    ESP_ERROR_CHECK(config_manager_init());
+    config_manager_load(&g_app_config);
+
+    // Initialize NimBLE stack (Must be before wifi possibly?)
+    ESP_ERROR_CHECK(nimble_port_init());
+    ble_peripheral_init();
 
     //Init Wi-Fi as a station and connect to the configured AP
     wifi_init_sta();
@@ -244,9 +266,9 @@ void app_main(void)
     // 在 Wi-Fi 连接成功后初始化 SNTP 获取网络时间
     initialize_sntp();
 
-    // MQTT Initialization
+    // MQTT Initialization (using URI from loaded config)
     esp_mqtt_client_config_t mqtt_cfg = {
-        .broker.address.uri = MQTT_BROKER_URI,
+        .broker.address.uri = g_app_config.mqtt_uri,
     };
     mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
     esp_mqtt_client_register_event(mqtt_client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
